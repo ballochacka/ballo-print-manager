@@ -7,7 +7,6 @@ function n(v: any) {
   return Number(v) || 0;
 }
 
-// Cout mensuel WiFi fixe
 const COUT_WIFI_MENSUEL = 16000;
 
 export default function RapportsPage() {
@@ -20,11 +19,12 @@ export default function RapportsPage() {
   const [etiquettes, setEtiquettes] = useState({ ca: 0, achat: 0, benef: 0 });
   const [business, setBusiness] = useState({ ca: 0, achat: 0, benef: 0 });
   const [formation, setFormation] = useState({ ca: 0, benef: 0 });
-  const [wifi, setWifi] = useState({ ca: 0, cout: 0, benef: 0 });
+  const [wifi, setWifi] = useState({ ca: 0, cout: COUT_WIFI_MENSUEL, reste: COUT_WIFI_MENSUEL });
   const [depensesTotal, setDepensesTotal] = useState(0);
   const [listeDepenses, setListeDepenses] = useState<
     { id?: string; libelle: string; montant: number; date: string }[]
   >([]);
+  const [encreTotal, setEncreTotal] = useState(0);
   const [parJour, setParJour] = useState<{ jour: string; benef: number }[]>([]);
 
   const dansPeriode = (created_at?: string) => {
@@ -33,22 +33,6 @@ export default function RapportsPage() {
     if (dateDebut && d < dateDebut) return false;
     if (dateFin && d > dateFin) return false;
     return true;
-  };
-
-  // Nombre de mois distincts touches par la periode (pour le cout 16000)
-  const moisDansPeriode = (dates: string[]) => {
-    const set = new Set<string>();
-    dates.forEach((d) => {
-      if (!d) return;
-      if (!dansPeriode(d)) return;
-      set.add(String(d).slice(0, 7)); // YYYY-MM
-    });
-    // Si aucune vente WiFi mais on filtre un mois precis, compter 1 mois
-    if (set.size === 0 && (dateDebut || dateFin)) {
-      if (dateDebut) set.add(dateDebut.slice(0, 7));
-      else if (dateFin) set.add(dateFin.slice(0, 7));
-    }
-    return Math.max(set.size, 0);
   };
 
   const charger = async () => {
@@ -88,7 +72,6 @@ export default function RapportsPage() {
     ] = await Promise.all([qCmd, qMai, qEti, qBus, qFor, qWifi, qDep]);
 
     const mapJour: Record<string, number> = {};
-
     const addJour = (created_at: string | undefined, benef: number) => {
       if (!created_at || !dansPeriode(created_at)) return;
       const j = String(created_at).slice(0, 10);
@@ -123,16 +106,19 @@ export default function RapportsPage() {
 
     // Etiquettes
     let eCa = 0,
-      eAchat = 0;
+      eAchat = 0,
+      eEncre = 0;
     (etiquettesData || []).forEach((r: any) => {
       if (!dansPeriode(r.date || r.created_at)) return;
-      const ca = n(r.montant_client || r.montant || r.prix_total || r.total);
-      const achat = n(r.prix_entreprise || r.prix_achat || r.cout);
+      const ca = n(r.montant_client || r.prix_client || r.montant || r.total);
+      const achat = n(r.cout_matiere || r.prix_entreprise || r.cout_fabricant || r.cout);
       eCa += ca;
       eAchat += achat;
+      eEncre += n(r.cout_encre);
       addJour(r.date || r.created_at, ca - achat);
     });
     setEtiquettes({ ca: eCa, achat: eAchat, benef: eCa - eAchat });
+    setEncreTotal(eEncre);
 
     // Business
     let bCa = 0,
@@ -152,42 +138,23 @@ export default function RapportsPage() {
     (formationData || []).forEach((r: any) => {
       if (!dansPeriode(r.date || r.created_at)) return;
       const paye = n(
-        r.montant_paye ||
-          r.paye ||
-          r.total_paye ||
-          r.montant ||
-          r.inscription ||
-          r.montant_inscription
+        r.montant_paye || r.paye || r.total_paye || r.montant || r.inscription || r.montant_inscription
       );
       fCa += paye;
       addJour(r.date || r.created_at, paye);
     });
     setFormation({ ca: fCa, benef: fCa });
 
-    // WIFI ZONE — ventes + cout 16000 F / mois
+    // WIFI — isole : ventes seulement ici, PAS dans benefice total
     let wCa = 0;
-    const wifiDates: string[] = [];
     (wifiData || []).forEach((r: any) => {
-      const d = r.date || r.created_at;
-      if (!dansPeriode(d)) return;
-      const ca = n(r.prix_total || r.montant || r.total || r.prix);
-      wCa += ca;
-      if (d) wifiDates.push(String(d));
-      addJour(d, ca);
+      if (!dansPeriode(r.date || r.created_at)) return;
+      wCa += n(r.prix_total || r.montant || r.total || r.prix);
     });
-    const nbMois = moisDansPeriode(wifiDates.length ? wifiDates : [dateDebut || dateFin || new Date().toISOString()]);
-    // Si on a des ventes WiFi, au moins 1 mois de cout
-    const moisCout = wCa > 0 ? Math.max(nbMois, 1) : nbMois > 0 ? nbMois : 0;
-    // Sans filtre de date et avec ventes : 1 mois de cout (mois en cours)
-    const coutWifi =
-      wCa > 0
-        ? COUT_WIFI_MENSUEL * (moisCout || 1)
-        : 0;
-    const wBenef = wCa - coutWifi;
-    setWifi({ ca: wCa, cout: coutWifi, benef: wBenef });
-    // Ajuster le graphique jour : le cout mensuel n'est pas par jour, on laisse le CA journalier
+    const reste = COUT_WIFI_MENSUEL - wCa;
+    setWifi({ ca: wCa, cout: COUT_WIFI_MENSUEL, reste });
 
-    // Depenses — affichees, PAS retirees du benefice global
+    // Depenses — affichees, PAS retirees
     let depSum = 0;
     const depListe: { id?: string; libelle: string; montant: number; date: string }[] = [];
     (depensesData || []).forEach((r: any) => {
@@ -204,11 +171,11 @@ export default function RapportsPage() {
     setDepensesTotal(depSum);
     setListeDepenses(depListe);
 
-    const jours = Object.keys(mapJour)
-      .sort()
-      .map((jour) => ({ jour, benef: mapJour[jour] }));
-    setParJour(jours);
-
+    setParJour(
+      Object.keys(mapJour)
+        .sort()
+        .map((jour) => ({ jour, benef: mapJour[jour] }))
+    );
     setLoading(false);
   };
 
@@ -216,14 +183,9 @@ export default function RapportsPage() {
     charger();
   }, [dateDebut, dateFin]);
 
-  // Benefice total = activites + WiFi (apres cout 16000). Depenses NON soustraites.
+  // BENEFICE TOTAL = sans WiFi
   const beneficeTotal =
-    cmd.benef +
-    maillots.benef +
-    etiquettes.benef +
-    business.benef +
-    formation.benef +
-    wifi.benef;
+    cmd.benef + maillots.benef + etiquettes.benef + business.benef + formation.benef;
 
   const lignes = [
     { nom: "Commandes", benef: cmd.benef, couleur: "#7c3aed" },
@@ -231,7 +193,6 @@ export default function RapportsPage() {
     { nom: "Etiquettes", benef: etiquettes.benef, couleur: "#ea580c" },
     { nom: "Business", benef: business.benef, couleur: "#0f766e" },
     { nom: "Formation", benef: formation.benef, couleur: "#ca8a04" },
-    { nom: "WiFi Zone", benef: wifi.benef, couleur: "#0891b2" },
   ];
 
   const maxBarre = Math.max(...lignes.map((l) => Math.abs(l.benef)), 1);
@@ -248,7 +209,7 @@ export default function RapportsPage() {
       >
         <h2 style={{ margin: 0, fontSize: 18 }}>Rapports</h2>
         <p style={{ margin: "4px 0 0", fontSize: 13, color: "#64748b" }}>
-          Benefice + WiFi Zone (cout 16 000 F/mois) + depenses affichees
+          Benefice sans WiFi · WiFi isole (abo 16 000 F)
         </p>
       </header>
 
@@ -313,28 +274,28 @@ export default function RapportsPage() {
               }}
             >
               <div style={{ fontSize: 14, opacity: 0.95, marginBottom: 6 }}>
-                Benefice total (toutes activites)
+                Benefice total (sans WiFi)
               </div>
               <div style={{ fontSize: 32, fontWeight: 800 }}>
                 {beneficeTotal.toLocaleString("fr-FR")} FCFA
               </div>
               <div style={{ fontSize: 12, opacity: 0.9, marginTop: 8 }}>
-                Commandes + Maillots + Etiquettes + Business + Formation + WiFi
+                Commandes + Maillots + Etiquettes + Business + Formation
               </div>
             </div>
 
-            {/* Carte WiFi Zone detaillee */}
+            {/* WIFI ISOLE — jaune */}
             <div
               style={{
-                background: "white",
-                border: "1px solid #a5f3fc",
+                background: "#fffbeb",
+                border: "2px solid #fbbf24",
                 borderRadius: 16,
                 padding: 16,
                 marginBottom: 20,
               }}
             >
-              <h3 style={{ margin: "0 0 12px", fontSize: 15, color: "#0e7490" }}>
-                WiFi Zone
+              <h3 style={{ margin: "0 0 12px", fontSize: 16, color: "#b45309" }}>
+                WiFi Zone (isole)
               </h3>
               <div
                 style={{
@@ -343,16 +304,21 @@ export default function RapportsPage() {
                   gap: 10,
                 }}
               >
-                <Mini titre="Ventes WiFi (CA)" valeur={wifi.ca} couleur="#0891b2" />
-                <Mini titre="Cout mensuel" valeur={wifi.cout} couleur="#dc2626" />
-                <Mini titre="Benefice WiFi" valeur={wifi.benef} couleur="#059669" />
+                <Mini titre="Abonnement (cout)" valeur={wifi.cout} couleur="#dc2626" />
+                <Mini titre="Ventes tickets" valeur={wifi.ca} couleur="#0891b2" />
+                <Mini
+                  titre={wifi.reste >= 0 ? "Reste a couvrir" : "Depassement"}
+                  valeur={Math.abs(wifi.reste)}
+                  couleur={wifi.reste >= 0 ? "#b45309" : "#059669"}
+                />
               </div>
-              <p style={{ margin: "10px 0 0", fontSize: 12, color: "#64748b" }}>
-                Cout fixe : 16 000 F par mois (retire du benefice WiFi uniquement)
+              <p style={{ margin: "12px 0 0", fontSize: 12, color: "#92400e" }}>
+                Chaque ticket vendu reduit les 16 000 F. Les ventes WiFi ne s ajoutent{" "}
+                <b>pas</b> au benefice total ci-dessus.
               </p>
             </div>
 
-            {/* Depenses — affichees, non retirees */}
+            {/* Depenses */}
             <div
               style={{
                 background: "white",
@@ -376,12 +342,10 @@ export default function RapportsPage() {
                 </strong>
               </div>
               <p style={{ margin: "0 0 12px", fontSize: 12, color: "#94a3b8" }}>
-                Affichees pour suivi — non retirees du benefice ni du CA
+                Affichees seulement — non retirees du benefice
               </p>
               {listeDepenses.length === 0 ? (
-                <p style={{ fontSize: 13, color: "#94a3b8", margin: 0 }}>
-                  Aucune depense sur cette periode.
-                </p>
+                <p style={{ fontSize: 13, color: "#94a3b8", margin: 0 }}>Aucune depense.</p>
               ) : (
                 <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
                   {listeDepenses.map((d, i) => (
@@ -406,6 +370,27 @@ export default function RapportsPage() {
                   ))}
                 </ul>
               )}
+            </div>
+
+            {/* Encre suivi */}
+            <div
+              style={{
+                background: "white",
+                border: "1px solid #f5d0fe",
+                borderRadius: 16,
+                padding: 16,
+                marginBottom: 20,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <h3 style={{ margin: 0, fontSize: 15, color: "#a21caf" }}>Encre consommee</h3>
+                <strong style={{ fontSize: 18, color: "#a21caf" }}>
+                  {encreTotal.toLocaleString("fr-FR")} F
+                </strong>
+              </div>
+              <p style={{ margin: "8px 0 0", fontSize: 12, color: "#94a3b8" }}>
+                Suivi seulement — non retire du benefice
+              </p>
             </div>
 
             <h3 style={{ margin: "0 0 12px", fontSize: 15 }}>Detail des benefices</h3>
@@ -453,7 +438,7 @@ export default function RapportsPage() {
             >
               <h3 style={{ margin: "0 0 6px", fontSize: 15 }}>Benefices par activite</h3>
               <p style={{ margin: "0 0 16px", fontSize: 12, color: "#94a3b8" }}>
-                WiFi = ventes − 16 000 F/mois
+                WiFi n est pas dans ces barres
               </p>
               <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                 {lignes.map((l) => {
