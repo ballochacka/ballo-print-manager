@@ -138,23 +138,27 @@ export default function RapportsPage() {
     (formationData || []).forEach((r: any) => {
       if (!dansPeriode(r.date || r.created_at)) return;
       const paye = n(
-        r.montant_paye || r.paye || r.total_paye || r.montant || r.inscription || r.montant_inscription
+        r.montant_paye ||
+          r.paye ||
+          r.total_paye ||
+          r.montant ||
+          r.inscription ||
+          r.montant_inscription
       );
       fCa += paye;
       addJour(r.date || r.created_at, paye);
     });
     setFormation({ ca: fCa, benef: fCa });
 
-    // WIFI — isole : ventes seulement ici, PAS dans benefice total
+    // WIFI — isole (ventes pour CA, PAS dans benefice)
     let wCa = 0;
     (wifiData || []).forEach((r: any) => {
       if (!dansPeriode(r.date || r.created_at)) return;
       wCa += n(r.prix_total || r.montant || r.total || r.prix);
     });
-    const reste = COUT_WIFI_MENSUEL - wCa;
-    setWifi({ ca: wCa, cout: COUT_WIFI_MENSUEL, reste });
+    setWifi({ ca: wCa, cout: COUT_WIFI_MENSUEL, reste: COUT_WIFI_MENSUEL - wCa });
 
-    // Depenses — affichees, PAS retirees
+    // Depenses — affichage seul
     let depSum = 0;
     const depListe: { id?: string; libelle: string; montant: number; date: string }[] = [];
     (depensesData || []).forEach((r: any) => {
@@ -183,7 +187,11 @@ export default function RapportsPage() {
     charger();
   }, [dateDebut, dateFin]);
 
-  // BENEFICE TOTAL = sans WiFi
+  // CA GLOBAL = toutes les ventes
+  const caGlobal =
+    cmd.ca + maillots.ca + etiquettes.ca + business.ca + formation.ca + wifi.ca;
+
+  // BENEFICE = sans WiFi
   const beneficeTotal =
     cmd.benef + maillots.benef + etiquettes.benef + business.benef + formation.benef;
 
@@ -209,7 +217,7 @@ export default function RapportsPage() {
       >
         <h2 style={{ margin: 0, fontSize: 18 }}>Rapports</h2>
         <p style={{ margin: "4px 0 0", fontSize: 13, color: "#64748b" }}>
-          Benefice sans WiFi · WiFi isole (abo 16 000 F)
+          CA global (toutes ventes) · Benefice sans WiFi · WiFi isole
         </p>
       </header>
 
@@ -263,6 +271,29 @@ export default function RapportsPage() {
           <div style={{ padding: 24, textAlign: "center" }}>Chargement...</div>
         ) : (
           <>
+            {/* CA GLOBAL */}
+            <div
+              style={{
+                background: "linear-gradient(135deg, #1e3a8a 0%, #2563eb 50%, #0891b2 100%)",
+                borderRadius: 16,
+                padding: 20,
+                color: "white",
+                marginBottom: 16,
+                boxShadow: "0 4px 14px rgba(0,0,0,0.12)",
+              }}
+            >
+              <div style={{ fontSize: 14, opacity: 0.95, marginBottom: 6 }}>
+                Chiffre d affaires global (toutes ventes)
+              </div>
+              <div style={{ fontSize: 32, fontWeight: 800 }}>
+                {caGlobal.toLocaleString("fr-FR")} FCFA
+              </div>
+              <div style={{ fontSize: 12, opacity: 0.9, marginTop: 8 }}>
+                Commandes + Maillots + Etiquettes + Business + Formation + WiFi
+              </div>
+            </div>
+
+            {/* BENEFICE SANS WIFI */}
             <div
               style={{
                 background: "linear-gradient(135deg, #065f46 0%, #047857 50%, #ca8a04 100%)",
@@ -284,7 +315,33 @@ export default function RapportsPage() {
               </div>
             </div>
 
-            {/* WIFI ISOLE — jaune */}
+            {/* Detail CA ventes */}
+            <div
+              style={{
+                background: "white",
+                border: "1px solid #e5e7eb",
+                borderRadius: 12,
+                padding: 14,
+                marginBottom: 20,
+                fontSize: 13,
+                color: "#475569",
+              }}
+            >
+              <b>Detail du CA (montants de vente, pas benefices)</b>
+              <div style={{ marginTop: 8, display: "grid", gap: 4 }}>
+                <div>Commandes : {cmd.ca.toLocaleString("fr-FR")} F</div>
+                <div>Maillots : {maillots.ca.toLocaleString("fr-FR")} F</div>
+                <div>Etiquettes : {etiquettes.ca.toLocaleString("fr-FR")} F</div>
+                <div>Business : {business.ca.toLocaleString("fr-FR")} F</div>
+                <div>Formation : {formation.ca.toLocaleString("fr-FR")} F</div>
+                <div>WiFi : {wifi.ca.toLocaleString("fr-FR")} F</div>
+                <div style={{ fontWeight: 800, marginTop: 6, color: "#1e40af" }}>
+                  Total CA : {caGlobal.toLocaleString("fr-FR")} F
+                </div>
+              </div>
+            </div>
+
+            {/* WIFI ISOLE */}
             <div
               style={{
                 background: "#fffbeb",
@@ -313,8 +370,8 @@ export default function RapportsPage() {
                 />
               </div>
               <p style={{ margin: "12px 0 0", fontSize: 12, color: "#92400e" }}>
-                Chaque ticket vendu reduit les 16 000 F. Les ventes WiFi ne s ajoutent{" "}
-                <b>pas</b> au benefice total ci-dessus.
+                Chaque ticket reduit les 16 000 F. WiFi dans le CA global, mais{" "}
+                <b>pas</b> dans le benefice total.
               </p>
             </div>
 
@@ -372,7 +429,7 @@ export default function RapportsPage() {
               )}
             </div>
 
-            {/* Encre suivi */}
+            {/* Encre */}
             <div
               style={{
                 background: "white",
